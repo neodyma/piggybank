@@ -26,45 +26,43 @@ describe("piggybank", () => {
 
   const program = anchor.workspace.piggybank as Program<Piggybank>
 
-  console.log(
-    "Anchor provider URL:",
-    process.env.ANCHOR_PROVIDER_URL ?? "(env not set)"
-  )
-  console.log("Program ID (from IDL):", program.programId.toBase58())
-  console.log("IDL metadata.address:", (program.idl as any)?.metadata?.address)
-
   const findPda = (owner: PublicKey) =>
     PublicKey.findProgramAddressSync(
       [Buffer.from("piggybank"), owner.toBuffer()],
       program.programId
     )
 
-  const isLocalnet = /(^|\/\/)(localhost|127\.0\.0\.1)(:|\/|$)/i.test(connection.rpcEndpoint)
+  const isLocalnet = /(^|\/\/)(localhost|127\.0\.0\.1)(:|\/|$)/i.test(
+    connection.rpcEndpoint
+  )
 
-  const airdrop = isLocalnet ?
-    async (pubkey: PublicKey, sol = 0.2) => {
-      const sig = await connection.requestAirdrop(pubkey, sol * LAMPORTS_PER_SOL);
-      await connection.confirmTransaction(sig, "confirmed");
-      console.log(`        Airdrop ${sol} SOL to ${pubkey.toBase58()}`);
-    }
+  const airdrop = isLocalnet
+    ? async (pubkey: PublicKey, sol = 0.2) => {
+        const sig = await connection.requestAirdrop(
+          pubkey,
+          sol * LAMPORTS_PER_SOL
+        )
+        await connection.confirmTransaction(sig, "confirmed")
+        console.log(`        Airdrop ${sol} SOL to ${pubkey.toBase58()}`)
+      }
     : async (pubkey: PublicKey, sol = 0.02) => {
-      const lamps = Math.floor(sol * LAMPORTS_PER_SOL)
-      const tx = new anchor.web3.Transaction().add(
-        SystemProgram.transfer({
-          fromPubkey: provider.wallet.publicKey,
-          toPubkey: pubkey,
-          lamports: lamps,
+        const lamps = Math.floor(sol * LAMPORTS_PER_SOL)
+        const tx = new anchor.web3.Transaction().add(
+          SystemProgram.transfer({
+            fromPubkey: provider.wallet.publicKey,
+            toPubkey: pubkey,
+            lamports: lamps,
+          })
+        )
+        tx.feePayer = provider.wallet.publicKey
+        const sig = await provider.sendAndConfirm(tx, [], {
+          commitment: "confirmed",
+          preflightCommitment: "confirmed",
+          skipPreflight: false,
         })
-      )
-      tx.feePayer = provider.wallet.publicKey
-      const sig = await provider.sendAndConfirm(tx, [], {
-        commitment: "confirmed",
-        preflightCommitment: "confirmed",
-        skipPreflight: false,
-      })
-      await connection.confirmTransaction(sig, "finalized")
-      console.log(`        Funded ${sol} SOL to ${pubkey.toBase58()}`)
-    }
+        await connection.confirmTransaction(sig, "finalized")
+        console.log(`        Funded ${sol} SOL to ${pubkey.toBase58()}`)
+      }
 
   const now = () => Math.floor(Date.now() / 1000)
 
@@ -206,6 +204,53 @@ describe("piggybank", () => {
     )
 
     expect(after).to.be.gte(before + Math.floor(amount))
+  })
+
+  it("deposit (unhappy): rejects after piggybank was closed", async () => {
+    const owner = Keypair.generate()
+    await airdrop(owner.publicKey)
+
+    const [pda] = findPda(owner.publicKey)
+    const unlockTs = now() + 1
+
+    await finalize(() =>
+      program.methods
+        .initialize(new BN(unlockTs))
+        .accountsStrict({
+          piggybank: pda,
+          owner: owner.publicKey,
+          systemProgram: SystemProgram.programId,
+        })
+        .signers([owner])
+        .rpc()
+    )
+
+    await new Promise((r) => setTimeout(r, 1200))
+
+    await finalize(() =>
+      program.methods
+        .withdraw()
+        .accountsStrict({
+          piggybank: pda,
+          owner: owner.publicKey,
+          systemProgram: SystemProgram.programId,
+        })
+        .signers([owner])
+        .rpc()
+    )
+
+    await expect(
+      finalize(() =>
+        program.methods
+          .deposit(new BN(1000))
+          .accountsStrict({
+            piggybank: pda,
+            payer: (provider.wallet as any).publicKey,
+            systemProgram: SystemProgram.programId,
+          })
+          .rpc()
+      )
+    ).to.be.rejected
   })
 
   it("withdraw (happy): unlocked — closes PDA and sends all lamports to owner", async () => {
