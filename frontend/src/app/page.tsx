@@ -1,0 +1,253 @@
+'use client'
+
+import Splash from '@/components/splash'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { findPiggybankPda, getConnection, Wallet } from '@/lib/anchor'
+import { deposit, getPiggybank, initialize, withdraw } from '@/lib/piggybank'
+import { formatDurationSeconds } from '@/lib/utils'
+import { useWallet } from '@solana/wallet-adapter-react'
+import { LAMPORTS_PER_SOL, PublicKey } from '@solana/web3.js'
+import dayjs from 'dayjs'
+import { useEffect, useMemo, useState } from 'react'
+
+export default function Home() {
+  const [initialLoad, setInitialLoad] = useState(true)
+
+  const wallet = useWallet()
+  const [owner, setOwner] = useState<PublicKey | null>(null)
+  const [piggy, setPiggy] = useState<any>(null)
+  const [piggyBalance, setPiggyBalance] = useState(0)
+  const [pda, setPda] = useState<PublicKey | null>(null)
+  const [unlockISO, setUnlockISO] = useState('')
+  const [depositSol, setDepositSol] = useState('')
+  const [loading, setLoading] = useState(false)
+  const connected = wallet.connected && wallet.publicKey
+
+  const connection = useMemo(() => getConnection(), [])
+
+  useEffect(() => {
+    if (!connected) {
+      setOwner(null)
+      setPiggy(null)
+      setPda(null)
+      return
+    }
+    const o = wallet.publicKey!
+    setOwner(o)
+    setPda(findPiggybankPda(o)[0])
+  }, [connected])
+
+  const refresh = async () => {
+    if (!wallet.connected || !owner) return
+    const { pda, acc } = await getPiggybank(wallet as unknown as Wallet, owner)
+    setPda(pda)
+    setPiggy(acc)
+
+    try {
+      const info = await connection.getAccountInfo(pda, 'confirmed')
+      setPiggyBalance(info?.lamports ?? 0)
+    } catch {
+      setPiggyBalance(0)
+    }
+  }
+
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(null)
+
+  useEffect(() => {
+    if (!piggy) {
+      setSecondsLeft(null)
+      return
+    }
+    const target = Number(piggy.unlockTimestamp)
+    const tick = () => {
+      const now = Math.floor(Date.now() / 1000)
+      setSecondsLeft(Math.max(0, target - now))
+    }
+    tick()
+    const id = setInterval(tick, 1000)
+    return () => clearInterval(id)
+  }, [piggy?.unlockTimestamp])
+
+  const isUnlocked = secondsLeft !== null && secondsLeft <= 0
+
+  useEffect(() => {
+    let cancelled = false
+    const run = async () => {
+      if (!owner || !wallet.connected) {
+        if (!cancelled) setInitialLoad(false)
+        return
+      }
+      try {
+        await refresh()
+      } finally {
+        if (!cancelled) setInitialLoad(false)
+      }
+    }
+    run()
+    return () => {
+      cancelled = true
+    }
+  }, [owner, wallet.connected])
+
+  useEffect(() => {
+    if (!pda) return
+    let subId: number | undefined
+    ;(async () => {
+      subId = connection.onAccountChange(pda, (accInfo) => setPiggyBalance(accInfo?.lamports ?? 0), 'confirmed')
+      const info = await connection.getAccountInfo(pda, 'confirmed')
+      setPiggyBalance(info?.lamports ?? 0)
+    })()
+    return () => {
+      if (subId !== undefined) connection.removeAccountChangeListener(subId)
+    }
+  }, [connection, pda?.toBase58()])
+
+  const unlockTime = useMemo(() => {
+    if (!piggy) return '-'
+    return dayjs.unix(Number(piggy.unlockTimestamp)).format('YYYY-MM-DD HH:mm:ss')
+  }, [piggy])
+
+  const onInitialize = async () => {
+    if (!wallet.connected) return
+    try {
+      setLoading(true)
+      const ts = Math.floor(new Date(unlockISO).getTime() / 1000)
+      const { sig } = await initialize(wallet as unknown as Wallet, ts)
+      console.log('initialize tx:', sig)
+      await refresh()
+    } catch (e) {
+      console.error(e)
+      alert((e as any).message ?? 'initialize failed')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const onDeposit = async () => {
+    if (!wallet.connected || !owner) return
+    try {
+      setLoading(true)
+      const lamports = Math.floor(parseFloat(depositSol) * LAMPORTS_PER_SOL)
+      const { sig } = await deposit(wallet as unknown as Wallet, owner, lamports)
+      console.log('deposit tx:', sig)
+      await refresh()
+    } catch (e) {
+      console.error(e)
+      alert((e as any).message ?? 'deposit failed')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const onWithdraw = async () => {
+    if (!wallet.connected) return
+    try {
+      setLoading(true)
+      const { sig } = await withdraw(wallet as unknown as Wallet)
+      console.log('withdraw tx:', sig)
+      await refresh()
+    } catch (e) {
+      console.error(e)
+      alert((e as any).message ?? 'withdraw failed')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <main className="p-6 max-w-2xl mx-auto">
+      <h1 className="text-2xl font-semibold mb-4">Piggybank</h1>
+
+      {!connected && <p>Connect a wallet to begin.</p>}
+
+      {connected && (
+        <div className="space-y-4">
+          <div className="rounded-xl border p-4">
+            <div className="text-sm text-gray-500">Owner</div>
+            <div className="font-mono break-all">{owner?.toBase58()}</div>
+            <div className="text-sm text-gray-500 mt-2">Piggybank PDA</div>
+            <div className="font-mono break-all">{pda?.toBase58() ?? '-'}</div>
+          </div>
+
+          <div className="rounded-xl border p-4">
+            <div className="text-sm text-gray-500">On-chain state</div>
+            {piggy ? (
+              <ul className="mt-2 text-sm">
+                <li>
+                  unlockTimestamp: {Number(piggy.unlockTimestamp)} ({unlockTime})
+                </li>
+                <li>bump: {piggy.bump}</li>
+                <li className="mt-2 font-medium">
+                  Balance: {(piggyBalance / LAMPORTS_PER_SOL).toFixed(6)} SOL{' '}
+                  <span className="text-gray-500">({piggyBalance} lamports)</span>
+                </li>
+                <li className="mt-1">
+                  {secondsLeft === null ? (
+                    <span className="text-gray-500">Countdown: —</span>
+                  ) : isUnlocked ? (
+                    <span className="text-green-600 font-medium">Unlocked</span>
+                  ) : (
+                    <span className="text-orange-600">Unlocks in {formatDurationSeconds(secondsLeft)}</span>
+                  )}
+                </li>
+              </ul>
+            ) : (
+              <div className="mt-2 text-sm">No Piggybank yet.</div>
+            )}
+            <Button className="mt-3 px-3 py-2 rounded-lg border" onClick={refresh} disabled={loading}>
+              Refresh
+            </Button>
+          </div>
+
+          {!piggy && (
+            <div className="rounded-xl border p-4 space-y-2">
+              <div className="text-sm">Set unlock time (local timezone):</div>
+              <Input
+                type="datetime-local"
+                className="border rounded px-2 py-1"
+                value={unlockISO}
+                onChange={(e) => setUnlockISO(e.target.value)}
+              />
+              <div>
+                <Button
+                  className="mt-2 px-3 py-2 rounded-lg border"
+                  onClick={onInitialize}
+                  disabled={!unlockISO || loading}
+                >
+                  Initialize
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {piggy && (
+            <div className="rounded-xl border p-4 space-y-3">
+              <div className="flex items-center gap-8 w-76">
+                <div className="text-sm">Deposit</div>
+                <Input
+                  type="number"
+                  step="0.001"
+                  min="0"
+                  className="border rounded px-2 py-1"
+                  placeholder="SOL"
+                  value={depositSol}
+                  onChange={(e) => setDepositSol(e.target.value)}
+                />
+              </div>
+              <div className="gap-2 w-76 justify-between flex">
+                <Button className="px-3 py-2 rounded-lg border grow" onClick={onDeposit} disabled={loading}>
+                  Deposit
+                </Button>
+                <Button className="px-3 py-2 rounded-lg border" onClick={onWithdraw} disabled={loading || !isUnlocked}>
+                  Withdraw All & Close
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+      <Splash show={initialLoad} />
+    </main>
+  )
+}
