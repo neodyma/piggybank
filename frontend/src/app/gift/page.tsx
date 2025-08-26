@@ -8,7 +8,7 @@ import { formatDurationSeconds } from '@/lib/utils'
 import { useWallet } from '@solana/wallet-adapter-react'
 import { LAMPORTS_PER_SOL, PublicKey } from '@solana/web3.js'
 import dayjs from 'dayjs'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 function tryParsePubkey(v: string): PublicKey | null {
@@ -27,7 +27,7 @@ export default function GiftPage() {
   const [recipientInput, setRecipientInput] = useState<string>('')
   const [recipientPk, setRecipientPk] = useState<PublicKey | null>(null)
   const [pda, setPda] = useState<PublicKey | null>(null)
-  const [piggy, setPiggy] = useState<any>(null)
+  const [piggy, setPiggy] = useState<Awaited<ReturnType<typeof getPiggybank>>['acc'] | null>(null)
   const [piggyBalance, setPiggyBalance] = useState(0)
 
   const [depositSol, setDepositSol] = useState('')
@@ -44,7 +44,7 @@ export default function GiftPage() {
     setSecondsLeft(null)
   }, [recipientInput])
 
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
     if (!wallet.connected || !recipientPk) return
     const { pda, acc } = await getPiggybank(wallet as unknown as Wallet, recipientPk)
     setPda(pda)
@@ -56,12 +56,12 @@ export default function GiftPage() {
     } catch {
       setPiggyBalance(0)
     }
-  }
+  }, [wallet, recipientPk, connection])
 
   useEffect(() => {
     if (!recipientPk || !connected) return
     void refresh()
-  }, [recipientPk?.toBase58(), connected])
+  }, [recipientPk, connected, refresh])
 
   useEffect(() => {
     if (!pda) return
@@ -74,7 +74,7 @@ export default function GiftPage() {
     return () => {
       if (subId !== undefined) connection.removeAccountChangeListener(subId)
     }
-  }, [connection, pda?.toBase58()])
+  }, [connection, pda])
 
   useEffect(() => {
     if (!piggy) {
@@ -89,7 +89,7 @@ export default function GiftPage() {
     tick()
     const id = setInterval(tick, 1000)
     return () => clearInterval(id)
-  }, [piggy?.unlockTimestamp])
+  }, [piggy])
 
   const unlockTime = piggy ? dayjs.unix(Number(piggy.unlockTimestamp)).format('YYYY-MM-DD HH:mm:ss') : '-'
 
@@ -107,7 +107,7 @@ export default function GiftPage() {
       await refresh()
     } catch (e) {
       console.error(e)
-      toast((e as any).message ?? 'deposit failed')
+      toast((e as unknown as Error).message ?? 'deposit failed')
     } finally {
       setLoading(false)
     }
@@ -205,7 +205,7 @@ export default function GiftPage() {
             </div>
             {!piggy && recipientPk && (
               <div className="text-xs text-gray-500">
-                The owner hasn't initialized a Piggybank yet, so you can't deposit.
+                The owner hasnt initialized a Piggybank yet, so you cant deposit.
               </div>
             )}
           </div>

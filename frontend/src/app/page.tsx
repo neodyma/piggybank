@@ -9,14 +9,14 @@ import { formatDurationSeconds } from '@/lib/utils'
 import { useWallet } from '@solana/wallet-adapter-react'
 import { LAMPORTS_PER_SOL, PublicKey } from '@solana/web3.js'
 import dayjs from 'dayjs'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 export default function Home() {
   const [initialLoad, setInitialLoad] = useState(true)
 
   const wallet = useWallet()
   const [owner, setOwner] = useState<PublicKey | null>(null)
-  const [piggy, setPiggy] = useState<any>(null)
+  const [piggy, setPiggy] = useState<Awaited<ReturnType<typeof getPiggybank>>['acc'] | null>(null)
   const [piggyBalance, setPiggyBalance] = useState(0)
   const [pda, setPda] = useState<PublicKey | null>(null)
   const [unlockISO, setUnlockISO] = useState('')
@@ -36,9 +36,9 @@ export default function Home() {
     const o = wallet.publicKey!
     setOwner(o)
     setPda(findPiggybankPda(o)[0])
-  }, [connected])
+  }, [connected, wallet.publicKey])
 
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
     if (!wallet.connected || !owner) return
     const { pda, acc } = await getPiggybank(wallet as unknown as Wallet, owner)
     setPda(pda)
@@ -50,7 +50,7 @@ export default function Home() {
     } catch {
       setPiggyBalance(0)
     }
-  }
+  }, [wallet, owner, connection])
 
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null)
 
@@ -67,7 +67,7 @@ export default function Home() {
     tick()
     const id = setInterval(tick, 1000)
     return () => clearInterval(id)
-  }, [piggy?.unlockTimestamp])
+  }, [piggy])
 
   const isUnlocked = secondsLeft !== null && secondsLeft <= 0
 
@@ -88,7 +88,7 @@ export default function Home() {
     return () => {
       cancelled = true
     }
-  }, [owner, wallet.connected])
+  }, [owner, wallet.connected, refresh])
 
   useEffect(() => {
     if (!pda) return
@@ -101,7 +101,7 @@ export default function Home() {
     return () => {
       if (subId !== undefined) connection.removeAccountChangeListener(subId)
     }
-  }, [connection, pda?.toBase58()])
+  }, [connection, pda])
 
   const unlockTime = useMemo(() => {
     if (!piggy) return '-'
@@ -118,7 +118,7 @@ export default function Home() {
       await refresh()
     } catch (e) {
       console.error(e)
-      alert((e as any).message ?? 'initialize failed')
+      alert((e as unknown as Error).message ?? 'initialize failed')
     } finally {
       setLoading(false)
     }
@@ -134,7 +134,7 @@ export default function Home() {
       await refresh()
     } catch (e) {
       console.error(e)
-      alert((e as any).message ?? 'deposit failed')
+      alert((e as unknown as Error).message ?? 'deposit failed')
     } finally {
       setLoading(false)
     }
@@ -149,7 +149,7 @@ export default function Home() {
       await refresh()
     } catch (e) {
       console.error(e)
-      alert((e as any).message ?? 'withdraw failed')
+      alert((e as unknown as Error).message ?? 'withdraw failed')
     } finally {
       setLoading(false)
     }
