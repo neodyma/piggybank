@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input'
 import { findPiggybankPda, Wallet } from '@/lib/anchor'
 import { deposit, getPiggybank } from '@/lib/piggybank'
 import { formatDurationSeconds } from '@/lib/utils'
-import { useConnection, useWallet } from '@solana/wallet-adapter-react'
+import { useAnchorWallet, useConnection, useWallet } from '@solana/wallet-adapter-react'
 import { LAMPORTS_PER_SOL, PublicKey } from '@solana/web3.js'
 import dayjs from 'dayjs'
 import { useCallback, useEffect, useState } from 'react'
@@ -23,6 +23,7 @@ export default function GiftPage() {
   const wallet = useWallet()
   const connected = wallet.connected && wallet.publicKey
   const { connection } = useConnection()
+  const anchorWallet = useAnchorWallet()
 
   const [recipientInput, setRecipientInput] = useState<string>('')
   const [recipientPk, setRecipientPk] = useState<PublicKey | null>(null)
@@ -45,8 +46,8 @@ export default function GiftPage() {
   }, [recipientInput])
 
   const refresh = useCallback(async () => {
-    if (!wallet.connected || !recipientPk) return
-    const { pda: nextPda, acc } = await getPiggybank(wallet as unknown as Wallet, connection, recipientPk)
+    if (!wallet.connected || !anchorWallet || !recipientPk) return
+    const { pda: nextPda, acc } = await getPiggybank(wallet, anchorWallet, connection, recipientPk)
     setPiggy(acc)
     if (!pda || nextPda.toBase58() !== pda.toBase58()) setPda(nextPda)
 
@@ -56,7 +57,7 @@ export default function GiftPage() {
     } catch {
       setPiggyBalance(0)
     }
-  }, [wallet, recipientPk, connection, pda])
+  }, [wallet, anchorWallet, recipientPk, connection, pda])
 
   useEffect(() => {
     if (!recipientPk || !connected) return
@@ -129,7 +130,7 @@ export default function GiftPage() {
   const unlockTime = piggy ? dayjs.unix(Number(piggy.unlockTimestamp)).format('YYYY-MM-DD HH:mm:ss') : '-'
 
   const onDeposit = async () => {
-    if (!wallet.connected || !recipientPk) return
+    if (!wallet.connected || !anchorWallet || !recipientPk) return
     const lamports = Math.floor(parseFloat(depositSol || '0') * LAMPORTS_PER_SOL)
     if (!Number.isFinite(lamports) || lamports <= 0) {
       toast('Enter a positive amount')
@@ -137,7 +138,7 @@ export default function GiftPage() {
     }
     try {
       setLoading(true)
-      const { sig } = await deposit(wallet as unknown as Wallet, connection, recipientPk, lamports)
+      const { sig } = await deposit(wallet, anchorWallet, connection, recipientPk, lamports)
       console.log('deposit tx:', sig)
       await refresh()
     } catch (e) {

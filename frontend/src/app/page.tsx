@@ -3,10 +3,10 @@
 import Splash from '@/components/splash'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { findPiggybankPda, Wallet } from '@/lib/anchor'
+import { BN, findPiggybankPda, Wallet } from '@/lib/anchor'
 import { deposit, getPiggybank, initialize, withdraw } from '@/lib/piggybank'
 import { formatDurationSeconds } from '@/lib/utils'
-import { useConnection, useWallet } from '@solana/wallet-adapter-react'
+import { useAnchorWallet, useConnection, useWallet } from '@solana/wallet-adapter-react'
 import { LAMPORTS_PER_SOL, PublicKey } from '@solana/web3.js'
 import dayjs from 'dayjs'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -25,6 +25,7 @@ export default function Home() {
   const connected = wallet.connected && wallet.publicKey
 
   const { connection } = useConnection()
+  const anchorWallet = useAnchorWallet()
 
   useEffect(() => {
     if (!connected) {
@@ -39,8 +40,8 @@ export default function Home() {
   }, [connected, wallet.publicKey])
 
   const refresh = useCallback(async () => {
-    if (!wallet.connected || !owner) return
-    const { pda: nextPda, acc } = await getPiggybank(wallet as unknown as Wallet, connection, owner)
+    if (!wallet.connected || !anchorWallet || !owner) return
+    const { pda: nextPda, acc } = await getPiggybank(wallet, anchorWallet, connection, owner)
     setPiggy(acc)
     if (!pda || nextPda.toBase58() !== pda.toBase58()) setPda(nextPda)
 
@@ -50,7 +51,7 @@ export default function Home() {
     } catch {
       setPiggyBalance(0)
     }
-  }, [wallet, owner, connection, pda])
+  }, [wallet, anchorWallet, owner, connection, pda])
 
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null)
 
@@ -144,13 +145,16 @@ export default function Home() {
   }, [piggy])
 
   const onInitialize = async () => {
-    if (!wallet.connected) return
+    if (!wallet.connected || !anchorWallet) return
     try {
       setLoading(true)
       const ts = Math.floor(new Date(unlockISO).getTime() / 1000)
-      const { sig } = await initialize(wallet as unknown as Wallet, connection, ts)
+      const { sig } = await initialize(wallet, anchorWallet, connection, ts)
       console.log('initialize tx:', sig)
-      await refresh()
+      const [optimisticPda, optimisticBump] = findPiggybankPda(wallet.publicKey!)
+      setPda((prev) => (prev?.toBase58() === optimisticPda.toBase58() ? prev : optimisticPda))
+      setPiggy({ owner: wallet.publicKey!, unlockTimestamp: new BN(ts), bump: optimisticBump })
+      setTimeout(() => refresh(), 500)
     } catch (e) {
       console.error(e)
       alert((e as unknown as Error).message ?? 'initialize failed')
@@ -160,11 +164,11 @@ export default function Home() {
   }
 
   const onDeposit = async () => {
-    if (!wallet.connected || !owner) return
+    if (!wallet.connected || !anchorWallet || !owner) return
     try {
       setLoading(true)
       const lamports = Math.floor(parseFloat(depositSol) * LAMPORTS_PER_SOL)
-      const { sig } = await deposit(wallet as unknown as Wallet, connection, owner, lamports)
+      const { sig } = await deposit(wallet, anchorWallet, connection, owner, lamports)
       console.log('deposit tx:', sig)
       await refresh()
     } catch (e) {
@@ -176,12 +180,14 @@ export default function Home() {
   }
 
   const onWithdraw = async () => {
-    if (!wallet.connected) return
+    if (!wallet.connected || !anchorWallet) return
     try {
       setLoading(true)
-      const { sig } = await withdraw(wallet as unknown as Wallet, connection)
+      const { sig } = await withdraw(wallet, anchorWallet, connection)
       console.log('withdraw tx:', sig)
-      await refresh()
+      setPiggy(null)
+      setPiggyBalance(0)
+      setTimeout(() => refresh(), 1500)
     } catch (e) {
       console.error(e)
       alert((e as unknown as Error).message ?? 'withdraw failed')

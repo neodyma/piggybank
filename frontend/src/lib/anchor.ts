@@ -2,6 +2,7 @@ import { Connection, PublicKey, SystemProgram } from '@solana/web3.js'
 import { AnchorProvider, BN, Program, Idl, Wallet } from '@coral-xyz/anchor'
 import idl from '@/idl/piggybank.json'
 import { Piggybank } from '@/types/piggybank'
+import { AnchorWallet, WalletContextState } from '@solana/wallet-adapter-react'
 
 export { BN, PublicKey, Wallet }
 
@@ -11,14 +12,14 @@ export const CLUSTER = process.env.NEXT_PUBLIC_CLUSTER ?? 'devnet'
 
 export const getConnection = () => new Connection(RPC_URL, { commitment: 'confirmed' })
 
-export const getProvider = (wallet: Wallet, connection: Connection) => {
+export const getProvider = (wallet: AnchorWallet, connection: Connection) => {
   return new AnchorProvider(connection, wallet, {
     commitment: 'confirmed',
     preflightCommitment: 'confirmed',
   })
 }
 
-export const getProgram = (wallet: Wallet, connection: Connection) => {
+export const getProgram = (wallet: AnchorWallet, connection: Connection) => {
   const provider = getProvider(wallet, connection)
   return new Program(idl as Idl, provider) as Program<Piggybank>
 }
