@@ -1,7 +1,8 @@
 import { BN, findPiggybankPda, getProgram, PublicKey, SYSTEM_PROGRAM, Wallet } from '@/lib/anchor'
+import { Connection } from '@solana/web3.js'
 
-export async function initialize(wallet: Wallet, unlockTimestamp: number) {
-  const program = getProgram(wallet)
+export async function initialize(wallet: Wallet, connection: Connection, unlockTimestamp: number) {
+  const program = getProgram(wallet, connection)
   const owner = wallet.publicKey
   const [pda] = findPiggybankPda(owner)
 
@@ -17,8 +18,8 @@ export async function initialize(wallet: Wallet, unlockTimestamp: number) {
   return { sig, pda }
 }
 
-export async function deposit(wallet: Wallet, owner: PublicKey, lamports: number) {
-  const program = getProgram(wallet)
+export async function deposit(wallet: Wallet, connection: Connection, owner: PublicKey, lamports: number) {
+  const program = getProgram(wallet, connection)
   const [pda] = findPiggybankPda(owner)
 
   const sig = await program.methods
@@ -33,8 +34,8 @@ export async function deposit(wallet: Wallet, owner: PublicKey, lamports: number
   return { sig, pda }
 }
 
-export async function withdraw(wallet: Wallet) {
-  const program = getProgram(wallet)
+export async function withdraw(wallet: Wallet, connection: Connection) {
+  const program = getProgram(wallet, connection)
   const owner = wallet.publicKey
   const [pda] = findPiggybankPda(owner)
 
@@ -50,8 +51,8 @@ export async function withdraw(wallet: Wallet) {
   return { sig, pda }
 }
 
-export async function getPiggybank(wallet: Wallet, owner: PublicKey) {
-  const program = getProgram(wallet)
+export async function getPiggybank(wallet: Wallet, connection: Connection, owner: PublicKey) {
+  const program = getProgram(wallet, connection)
   const [pda] = findPiggybankPda(owner)
 
   try {

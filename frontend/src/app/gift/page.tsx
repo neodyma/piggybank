@@ -2,13 +2,13 @@
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { findPiggybankPda, getConnection, Wallet } from '@/lib/anchor'
+import { findPiggybankPda, Wallet } from '@/lib/anchor'
 import { deposit, getPiggybank } from '@/lib/piggybank'
 import { formatDurationSeconds } from '@/lib/utils'
-import { useWallet } from '@solana/wallet-adapter-react'
+import { useConnection, useWallet } from '@solana/wallet-adapter-react'
 import { LAMPORTS_PER_SOL, PublicKey } from '@solana/web3.js'
 import dayjs from 'dayjs'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
 function tryParsePubkey(v: string): PublicKey | null {
@@ -22,7 +22,7 @@ function tryParsePubkey(v: string): PublicKey | null {
 export default function GiftPage() {
   const wallet = useWallet()
   const connected = wallet.connected && wallet.publicKey
-  const connection = useMemo(() => getConnection(), [])
+  const { connection } = useConnection()
 
   const [recipientInput, setRecipientInput] = useState<string>('')
   const [recipientPk, setRecipientPk] = useState<PublicKey | null>(null)
@@ -46,17 +46,17 @@ export default function GiftPage() {
 
   const refresh = useCallback(async () => {
     if (!wallet.connected || !recipientPk) return
-    const { pda, acc } = await getPiggybank(wallet as unknown as Wallet, recipientPk)
-    setPda(pda)
+    const { pda: nextPda, acc } = await getPiggybank(wallet as unknown as Wallet, connection, recipientPk)
     setPiggy(acc)
+    if (!pda || nextPda.toBase58() !== pda.toBase58()) setPda(nextPda)
 
     try {
-      const info = await connection.getAccountInfo(pda, 'confirmed')
+      const info = await connection.getAccountInfo(nextPda, 'confirmed')
       setPiggyBalance(info?.lamports ?? 0)
     } catch {
       setPiggyBalance(0)
     }
-  }, [wallet, recipientPk, connection])
+  }, [wallet, recipientPk, connection, pda])
 
   useEffect(() => {
     if (!recipientPk || !connected) return
@@ -65,14 +65,49 @@ export default function GiftPage() {
 
   useEffect(() => {
     if (!pda) return
-    let subId: number | undefined
-    ;(async () => {
-      subId = connection.onAccountChange(pda, (accInfo) => setPiggyBalance(accInfo?.lamports ?? 0), 'confirmed')
-      const info = await connection.getAccountInfo(pda, 'confirmed')
-      setPiggyBalance(info?.lamports ?? 0)
-    })()
+
+    let subId: number | null = null
+    let stopped = false
+
+    const subscribe = async () => {
+      if (stopped || subId !== null) return
+      try {
+        const info = await connection.getAccountInfo(pda, 'confirmed')
+        setPiggyBalance(info?.lamports ?? 0)
+      } catch {}
+      subId = connection.onAccountChange(pda, (ai) => setPiggyBalance(ai?.lamports ?? 0), 'confirmed')
+    }
+
+    const unsubscribe = async () => {
+      if (subId !== null) {
+        try {
+          await connection.removeAccountChangeListener(subId)
+        } catch {}
+        subId = null
+      }
+    }
+
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        subscribe()
+      } else {
+        unsubscribe()
+      }
+    }
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVis)
+    }
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+      subscribe()
+    }
+
     return () => {
-      if (subId !== undefined) connection.removeAccountChangeListener(subId)
+      stopped = true
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVis)
+      }
+      unsubscribe()
     }
   }, [connection, pda])
 
@@ -95,14 +130,14 @@ export default function GiftPage() {
 
   const onDeposit = async () => {
     if (!wallet.connected || !recipientPk) return
+    const lamports = Math.floor(parseFloat(depositSol || '0') * LAMPORTS_PER_SOL)
+    if (!Number.isFinite(lamports) || lamports <= 0) {
+      toast('Enter a positive amount')
+      return
+    }
     try {
       setLoading(true)
-      const lamports = Math.floor(parseFloat(depositSol || '0') * LAMPORTS_PER_SOL)
-      if (!lamports || lamports <= 0) {
-        toast('Enter a positive amount')
-        return
-      }
-      const { sig } = await deposit(wallet as unknown as Wallet, recipientPk, lamports)
+      const { sig } = await deposit(wallet as unknown as Wallet, connection, recipientPk, lamports)
       console.log('deposit tx:', sig)
       await refresh()
     } catch (e) {

@@ -3,10 +3,10 @@
 import Splash from '@/components/splash'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { findPiggybankPda, getConnection, Wallet } from '@/lib/anchor'
+import { findPiggybankPda, Wallet } from '@/lib/anchor'
 import { deposit, getPiggybank, initialize, withdraw } from '@/lib/piggybank'
 import { formatDurationSeconds } from '@/lib/utils'
-import { useWallet } from '@solana/wallet-adapter-react'
+import { useConnection, useWallet } from '@solana/wallet-adapter-react'
 import { LAMPORTS_PER_SOL, PublicKey } from '@solana/web3.js'
 import dayjs from 'dayjs'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -24,7 +24,7 @@ export default function Home() {
   const [loading, setLoading] = useState(false)
   const connected = wallet.connected && wallet.publicKey
 
-  const connection = useMemo(() => getConnection(), [])
+  const { connection } = useConnection()
 
   useEffect(() => {
     if (!connected) {
@@ -40,17 +40,17 @@ export default function Home() {
 
   const refresh = useCallback(async () => {
     if (!wallet.connected || !owner) return
-    const { pda, acc } = await getPiggybank(wallet as unknown as Wallet, owner)
-    setPda(pda)
+    const { pda: nextPda, acc } = await getPiggybank(wallet as unknown as Wallet, connection, owner)
     setPiggy(acc)
+    if (!pda || nextPda.toBase58() !== pda.toBase58()) setPda(nextPda)
 
     try {
-      const info = await connection.getAccountInfo(pda, 'confirmed')
+      const info = await connection.getAccountInfo(nextPda, 'confirmed')
       setPiggyBalance(info?.lamports ?? 0)
     } catch {
       setPiggyBalance(0)
     }
-  }, [wallet, owner, connection])
+  }, [wallet, owner, connection, pda])
 
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null)
 
@@ -92,14 +92,49 @@ export default function Home() {
 
   useEffect(() => {
     if (!pda) return
-    let subId: number | undefined
-    ;(async () => {
-      subId = connection.onAccountChange(pda, (accInfo) => setPiggyBalance(accInfo?.lamports ?? 0), 'confirmed')
-      const info = await connection.getAccountInfo(pda, 'confirmed')
-      setPiggyBalance(info?.lamports ?? 0)
-    })()
+
+    let subId: number | null = null
+    let stopped = false
+
+    const subscribe = async () => {
+      if (stopped || subId !== null) return
+      try {
+        const info = await connection.getAccountInfo(pda, 'confirmed')
+        setPiggyBalance(info?.lamports ?? 0)
+      } catch {}
+      subId = connection.onAccountChange(pda, (ai) => setPiggyBalance(ai?.lamports ?? 0), 'confirmed')
+    }
+
+    const unsubscribe = async () => {
+      if (subId !== null) {
+        try {
+          await connection.removeAccountChangeListener(subId)
+        } catch {}
+        subId = null
+      }
+    }
+
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        subscribe()
+      } else {
+        unsubscribe()
+      }
+    }
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVis)
+    }
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+      subscribe()
+    }
+
     return () => {
-      if (subId !== undefined) connection.removeAccountChangeListener(subId)
+      stopped = true
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVis)
+      }
+      unsubscribe()
     }
   }, [connection, pda])
 
@@ -113,7 +148,7 @@ export default function Home() {
     try {
       setLoading(true)
       const ts = Math.floor(new Date(unlockISO).getTime() / 1000)
-      const { sig } = await initialize(wallet as unknown as Wallet, ts)
+      const { sig } = await initialize(wallet as unknown as Wallet, connection, ts)
       console.log('initialize tx:', sig)
       await refresh()
     } catch (e) {
@@ -129,7 +164,7 @@ export default function Home() {
     try {
       setLoading(true)
       const lamports = Math.floor(parseFloat(depositSol) * LAMPORTS_PER_SOL)
-      const { sig } = await deposit(wallet as unknown as Wallet, owner, lamports)
+      const { sig } = await deposit(wallet as unknown as Wallet, connection, owner, lamports)
       console.log('deposit tx:', sig)
       await refresh()
     } catch (e) {
@@ -144,7 +179,7 @@ export default function Home() {
     if (!wallet.connected) return
     try {
       setLoading(true)
-      const { sig } = await withdraw(wallet as unknown as Wallet)
+      const { sig } = await withdraw(wallet as unknown as Wallet, connection)
       console.log('withdraw tx:', sig)
       await refresh()
     } catch (e) {
