@@ -1,6 +1,6 @@
 # Project Description
 
-**Deployed Frontend URL:** [TODO: Link to your deployed frontend]
+**Deployed Frontend URL:** https://piggybank.neodyma.eu
 
 **Solana Program ID:** `GDbrXVBiZNRPkFKPiEhSfySYFUFyuh2qsLccHnrBxsME`
 
@@ -8,8 +8,8 @@
 
 ### Description
 
-[TODO: Provide a comprehensive description of your dApp. Explain what it does. Be detailed about the core functionality.]
 The project contains a time-gated piggy bank platform on Solana with a NextJS frontend. Anyone can set up their own piggy bank with an unlock timer, and people can freely deposit into other users' (or their own) banks. The funds can only be withdrawn from a piggy bank after the preset time period expires.
+The frontend allows for interaction with the contract such as init, deposit and withdraw; and it can show piggybank metadata for a given public key.
 
 Example use cases could be
 
@@ -34,8 +34,6 @@ Example use cases could be
 6. **Main Action 5:** If you know someone else with a piggybank, go to "Fund Others" and paste their address to fund their piggybank
 
 ## Program Architecture
-
-[TODO: Describe your Solana program's architecture. Explain the main instructions, account structures, and data flow.]
 
 The program consists of three main instructions: _initialize_, _deposit_ and _withdraw_. All instructions use a piggybank account struct and the signer to handle the interaction:
 
@@ -85,7 +83,9 @@ This is all that has to be stored for implementing the time-gated piggybank.
 
 ### Test Coverage
 
-[TODO: Describe your testing approach and what scenarios you covered]
+Tests use the known chai test suite in combination with `chai-as-promised`.
+All instructions are tested for multiple paths and the necessary results are checked accordingly.
+Since the contract implements a time-based piggybank, some tests need to wait for transactions to be finalized and/or manual timeouts, so it is to be expected that the test suite takes some time.
 
 **Happy Path Tests:**
 
@@ -113,4 +113,5 @@ anchor test
 
 ### Additional Notes for Evaluators
 
-[TODO: Add any specific notes or context that would help evaluators understand your project better]
+Due to some RPC limitations, the UI might be in an invalid state after some interactions like `init`.
+If this happens, please manually refresh the page, or use the refresh button.
