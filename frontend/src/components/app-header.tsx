@@ -2,11 +2,13 @@
 import { usePathname } from 'next/navigation'
 import { useState } from 'react'
 import Link from 'next/link'
+import Image from 'next/image'
 import { Button } from '@/components/ui/button'
 import { Menu, X } from 'lucide-react'
 import { ThemeSelect } from '@/components/theme-select'
 import { ClusterUiSelect } from './cluster/cluster-ui'
 import { WalletButton } from '@/components/solana/solana-provider'
+import Logo from '@/app/icon.png'
 
 export function AppHeader({ links = [] }: { links: { label: string; path: string }[] }) {
   const pathname = usePathname()
@@ -20,10 +22,11 @@ export function AppHeader({ links = [] }: { links: { label: string; path: string
     <header className="relative z-50 px-4 py-2 bg-neutral-100 dark:bg-neutral-900 dark:text-neutral-400">
       <div className="mx-auto flex justify-between items-center">
         <div className="flex items-baseline gap-4">
-          <Link className="text-xl hover:text-neutral-500 dark:hover:text-white" href="/">
-            <span>Piggybank</span>
-          </Link>
-          <div className="hidden md:flex items-center">
+          {/* <Link className="text-xl hover:text-neutral-500 dark:hover:text-white" href="/"> */}
+          {/* <span>Piggybank</span> */}
+          <Image src={Logo} alt="Piggybank" width={40} height={40} className="self-center" />
+          {/* </Link> */}
+          <div className="hidden md:flex items-center mt-2">
             <ul className="flex gap-4 flex-nowrap items-center">
               {links.map(({ label, path }) => (
                 <li key={path}>
