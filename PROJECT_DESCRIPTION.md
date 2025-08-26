@@ -66,15 +66,20 @@ The `has_one` constraint enforces that only the owner can withdraw from / close 
 
 ### Account Structure
 
-[TODO: Describe your main account structures and their purposes]
+The contract uses a single account struct for each users' PDA:
 
 ```rust
-// Example account structure (replace with your actual structs)
+// Piggybank main struct
 #[account]
-pub struct YourAccountName {
-    // Describe each field
+#[derive(InitSpace)]
+pub struct Piggybank {
+    pub owner: Pubkey, // owner of the piggybank
+    pub unlock_timestamp: i64, // the required timestamp for the bank to unlock
+    pub bump: u8, // the PDA bump
 }
 ```
+
+This is all that has to be stored for implementing the time-gated piggybank.
 
 ## Testing
 
@@ -84,20 +89,25 @@ pub struct YourAccountName {
 
 **Happy Path Tests:**
 
-- Test 1: [Description]
-- Test 2: [Description]
-- ...
+- Test 1: Initialize with valid fields
+- Test 2: Deposit lamports to the piggybank
+- Test 3: Withdraw and close the piggybank
+- Test 4: Close the piggybank if nothing was deposited
 
 **Unhappy Path Tests:**
 
-- Test 1: [Description of error scenario]
-- Test 2: [Description of error scenario]
-- ...
+- Test 1: Initialize with invalid (past) timestamp
+- Test 2: Initialize for existing piggybank fails
+- Test 3: Cannot deposit to a closed piggybank
+- Test 4: Cannot withdraw from a locked piggybank
+- Test 5: Cannot withdraw from another users' piggybank
 
 ### Running Tests
 
+Make sure to install dependencies before running the tests, since they use _Chai as Promised_.
+
 ```bash
-# Commands to run your tests
+npm i
 anchor test
 ```
 
