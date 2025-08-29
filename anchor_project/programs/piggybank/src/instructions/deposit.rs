@@ -10,7 +10,7 @@ use crate::state::Piggybank;
 pub struct Deposit<'info> {
     #[account(
         mut,
-        seeds = [b"piggybank", piggybank.owner.as_ref()],
+        seeds = [b"piggybank", piggybank.owner.as_ref(), piggybank.name.as_bytes()],
         bump = piggybank.bump
     )]
     pub piggybank: Account<'info, Piggybank>,

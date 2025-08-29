@@ -13,6 +13,8 @@ import { expect } from "chai"
 import { Piggybank } from "../target/types/piggybank"
 import { SYSTEM_PROGRAM_ID } from "@coral-xyz/anchor/dist/cjs/native/system"
 
+const PIGGY_DEFAULT_NAME = "main"
+
 describe("piggybank", () => {
   const finalize = async (tx: () => Promise<string>) => {
     const sig = await tx()
@@ -26,9 +28,9 @@ describe("piggybank", () => {
 
   const program = anchor.workspace.piggybank as Program<Piggybank>
 
-  const findPda = (owner: PublicKey) =>
+  const findPda = (owner: PublicKey, name = PIGGY_DEFAULT_NAME) =>
     PublicKey.findProgramAddressSync(
-      [Buffer.from("piggybank"), owner.toBuffer()],
+      [Buffer.from("piggybank"), owner.toBuffer(), Buffer.from(name)],
       program.programId
     )
 
@@ -80,7 +82,7 @@ describe("piggybank", () => {
     )
 
     await program.methods
-      .initialize(new BN(unlockTs))
+      .initialize(new BN(unlockTs), PIGGY_DEFAULT_NAME)
       .accountsStrict({
         piggybank: pda,
         owner: owner.publicKey,
@@ -115,7 +117,7 @@ describe("piggybank", () => {
 
     await expect(
       program.methods
-        .initialize(new BN(past))
+        .initialize(new BN(past), PIGGY_DEFAULT_NAME)
         .accountsStrict({
           piggybank: pda,
           owner: owner.publicKey,
@@ -135,7 +137,7 @@ describe("piggybank", () => {
     console.log(`        Initializing once for PDA: ${pda.toBase58()}`)
 
     await program.methods
-      .initialize(new BN(unlockTs))
+      .initialize(new BN(unlockTs), PIGGY_DEFAULT_NAME)
       .accountsStrict({
         piggybank: pda,
         owner: owner.publicKey,
@@ -147,7 +149,7 @@ describe("piggybank", () => {
     console.log("        Trying init again")
     await expect(
       program.methods
-        .initialize(new BN(unlockTs + 60))
+        .initialize(new BN(unlockTs + 60), PIGGY_DEFAULT_NAME)
         .accountsStrict({
           piggybank: pda,
           owner: owner.publicKey,
@@ -156,6 +158,96 @@ describe("piggybank", () => {
         .signers([owner])
         .rpc()
     ).to.be.rejected
+  })
+
+  it("initialize (unhappy): rejects empty name", async () => {
+    const owner = Keypair.generate()
+    await airdrop(owner.publicKey)
+
+    const EMPTY = ""
+    const [pda] = findPda(owner.publicKey, EMPTY)
+    const unlockTs = now() + 60
+
+    await expect(
+      program.methods
+        .initialize(new BN(unlockTs), EMPTY)
+        .accountsStrict({
+          piggybank: pda,
+          owner: owner.publicKey,
+          systemProgram: SystemProgram.programId,
+        })
+        .signers([owner])
+        .rpc()
+    ).to.be.rejected
+  })
+
+  it("initialize/deposit (happy): two piggybanks with different names for the same owner", async () => {
+    const owner = Keypair.generate()
+    await airdrop(owner.publicKey)
+
+    const NAME_A = PIGGY_DEFAULT_NAME
+    const NAME_B = "holiday"
+
+    const [pdaA] = findPda(owner.publicKey, NAME_A)
+    const [pdaB] = findPda(owner.publicKey, NAME_B)
+
+    const tsA = now() + 300
+    const tsB = now() + 600
+
+    await program.methods
+      .initialize(new BN(tsA), NAME_A)
+      .accountsStrict({
+        piggybank: pdaA,
+        owner: owner.publicKey,
+        systemProgram: SystemProgram.programId,
+      })
+      .signers([owner])
+      .rpc()
+
+    await program.methods
+      .initialize(new BN(tsB), NAME_B)
+      .accountsStrict({
+        piggybank: pdaB,
+        owner: owner.publicKey,
+        systemProgram: SystemProgram.programId,
+      })
+      .signers([owner])
+      .rpc()
+
+    const payer = provider.wallet as anchor.Wallet
+
+    const amtA = Math.floor(0.00021 * LAMPORTS_PER_SOL)
+    const amtB = Math.floor(0.00031 * LAMPORTS_PER_SOL)
+
+    await finalize(() =>
+      program.methods
+        .deposit(new BN(amtA))
+        .accountsStrict({
+          piggybank: pdaA,
+          payer: (payer as any).publicKey,
+          systemProgram: SystemProgram.programId,
+        })
+        .rpc()
+    )
+
+    await finalize(() =>
+      program.methods
+        .deposit(new BN(amtB))
+        .accountsStrict({
+          piggybank: pdaB,
+          payer: (payer as any).publicKey,
+          systemProgram: SystemProgram.programId,
+        })
+        .rpc()
+    )
+
+    const accA = await program.account.piggybank.fetch(pdaA)
+    const accB = await program.account.piggybank.fetch(pdaB)
+
+    expect(accA.owner.toBase58()).to.eq(owner.publicKey.toBase58())
+    expect(accB.owner.toBase58()).to.eq(owner.publicKey.toBase58())
+    expect(accA.name).to.eq(NAME_A)
+    expect(accB.name).to.eq(NAME_B)
   })
 
   it("deposit (happy): increases PDA balance", async () => {
@@ -167,7 +259,7 @@ describe("piggybank", () => {
     const unlockTs = now() + 300
 
     await program.methods
-      .initialize(new BN(unlockTs))
+      .initialize(new BN(unlockTs), PIGGY_DEFAULT_NAME)
       .accountsStrict({
         piggybank: pda,
         owner: owner.publicKey,
@@ -215,7 +307,7 @@ describe("piggybank", () => {
 
     await finalize(() =>
       program.methods
-        .initialize(new BN(unlockTs))
+        .initialize(new BN(unlockTs), PIGGY_DEFAULT_NAME)
         .accountsStrict({
           piggybank: pda,
           owner: owner.publicKey,
@@ -261,7 +353,7 @@ describe("piggybank", () => {
     const unlockTs = now() + 10
 
     await program.methods
-      .initialize(new BN(unlockTs))
+      .initialize(new BN(unlockTs), PIGGY_DEFAULT_NAME)
       .accountsStrict({
         piggybank: pda,
         owner: owner.publicKey,
@@ -321,7 +413,7 @@ describe("piggybank", () => {
 
     await finalize(() =>
       program.methods
-        .initialize(new BN(unlockTs))
+        .initialize(new BN(unlockTs), PIGGY_DEFAULT_NAME)
         .accountsStrict({
           piggybank: pda,
           owner: owner.publicKey,
@@ -363,7 +455,7 @@ describe("piggybank", () => {
 
     await finalize(() =>
       program.methods
-        .initialize(new BN(unlockTs))
+        .initialize(new BN(unlockTs), PIGGY_DEFAULT_NAME)
         .accountsStrict({
           piggybank: pda,
           owner: owner.publicKey,
@@ -406,7 +498,7 @@ describe("piggybank", () => {
 
     await finalize(() =>
       program.methods
-        .initialize(new BN(unlockTs))
+        .initialize(new BN(unlockTs), PIGGY_DEFAULT_NAME)
         .accountsStrict({
           piggybank: pda,
           owner: owner.publicKey,

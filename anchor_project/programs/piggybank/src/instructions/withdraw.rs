@@ -7,7 +7,7 @@ pub struct Withdraw<'info> {
     #[account(
         mut,
         has_one = owner,
-        seeds = [b"piggybank", piggybank.owner.as_ref()],
+        seeds = [b"piggybank", piggybank.owner.as_ref(), piggybank.name.as_bytes()],
         bump = piggybank.bump,
         close = owner
     )]

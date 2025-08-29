@@ -14,7 +14,7 @@ pub use instructions::*;
 pub mod piggybank {
     use super::*;
 
-    pub fn initialize(ctx: Context<Initialize>, unlock_timestamp: i64) -> Result<()> {
+    pub fn initialize(ctx: Context<Initialize>, unlock_timestamp: i64, name: String) -> Result<()> {
         msg!(
             "Initializing Piggybank for {:?} with unlock UNIX timestamp {:?}",
             ctx.accounts.owner,
@@ -22,7 +22,7 @@ pub mod piggybank {
         );
 
         ctx.accounts
-            .initialize(ctx.bumps.piggybank, unlock_timestamp)
+            .initialize(ctx.bumps.piggybank, unlock_timestamp, name)
     }
 
     pub fn deposit(ctx: Context<Deposit>, amount: u64) -> Result<()> {

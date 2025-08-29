@@ -6,4 +6,6 @@ pub enum PiggybankError {
     Locked,
     #[msg("Invalid unlock time!")]
     InvalidTimestamp,
+    #[msg("Invalid name (max 32 chars)!")]
+    InvalidName,
 }
