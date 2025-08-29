@@ -344,8 +344,8 @@ export default function GiftPage() {
 
           {/* Deposit */}
           <div className="rounded-xl border p-4 space-y-3">
-            <div className="flex items-center gap-8 w-76">
-              <div className="text-sm">Deposit to “{selectedName}”</div>
+            <div className="flex items-center gap-8 w-full">
+              <div className="text-sm text-nowrap flex">Deposit to “{selectedName}”</div>
               <Input
                 type="number"
                 step="0.001"
@@ -358,7 +358,7 @@ export default function GiftPage() {
             </div>
             <div className="gap-2 w-76 justify-between flex">
               <Button
-                className="px-3 py-2 rounded-lg border grow"
+                className="px-3 py-2 rounded-lg border"
                 onClick={onDeposit}
                 disabled={loading || !recipientPk || !piggy}
               >
