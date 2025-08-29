@@ -43,6 +43,11 @@
                 "kind": "account",
                 "path": "piggybank.owner",
                 "account": "Piggybank"
+              },
+              {
+                "kind": "account",
+                "path": "piggybank.name",
+                "account": "Piggybank"
               }
             ]
           }
@@ -99,6 +104,10 @@
               {
                 "kind": "account",
                 "path": "owner"
+              },
+              {
+                "kind": "arg",
+                "path": "name"
               }
             ]
           }
@@ -117,6 +126,10 @@
         {
           "name": "unlock_timestamp",
           "type": "i64"
+        },
+        {
+          "name": "name",
+          "type": "string"
         }
       ]
     },
@@ -155,6 +168,11 @@
               {
                 "kind": "account",
                 "path": "piggybank.owner",
+                "account": "Piggybank"
+              },
+              {
+                "kind": "account",
+                "path": "piggybank.name",
                 "account": "Piggybank"
               }
             ]
@@ -201,6 +219,11 @@
       "code": 6001,
       "name": "InvalidTimestamp",
       "msg": "Invalid unlock time!"
+    },
+    {
+      "code": 6002,
+      "name": "InvalidName",
+      "msg": "Invalid name (max 32 chars)!"
     }
   ],
   "types": [
@@ -216,6 +239,10 @@
           {
             "name": "unlock_timestamp",
             "type": "i64"
+          },
+          {
+            "name": "name",
+            "type": "string"
           },
           {
             "name": "bump",

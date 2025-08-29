@@ -49,6 +49,11 @@ export type Piggybank = {
                 "kind": "account",
                 "path": "piggybank.owner",
                 "account": "piggybank"
+              },
+              {
+                "kind": "account",
+                "path": "piggybank.name",
+                "account": "piggybank"
               }
             ]
           }
@@ -105,6 +110,10 @@ export type Piggybank = {
               {
                 "kind": "account",
                 "path": "owner"
+              },
+              {
+                "kind": "arg",
+                "path": "name"
               }
             ]
           }
@@ -123,6 +132,10 @@ export type Piggybank = {
         {
           "name": "unlockTimestamp",
           "type": "i64"
+        },
+        {
+          "name": "name",
+          "type": "string"
         }
       ]
     },
@@ -161,6 +174,11 @@ export type Piggybank = {
               {
                 "kind": "account",
                 "path": "piggybank.owner",
+                "account": "piggybank"
+              },
+              {
+                "kind": "account",
+                "path": "piggybank.name",
                 "account": "piggybank"
               }
             ]
@@ -207,6 +225,11 @@ export type Piggybank = {
       "code": 6001,
       "name": "invalidTimestamp",
       "msg": "Invalid unlock time!"
+    },
+    {
+      "code": 6002,
+      "name": "invalidName",
+      "msg": "Invalid name (max 32 chars)!"
     }
   ],
   "types": [
@@ -222,6 +245,10 @@ export type Piggybank = {
           {
             "name": "unlockTimestamp",
             "type": "i64"
+          },
+          {
+            "name": "name",
+            "type": "string"
           },
           {
             "name": "bump",

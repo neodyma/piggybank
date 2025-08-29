@@ -3,6 +3,7 @@ import { AnchorProvider, BN, Program, Idl, Wallet } from '@coral-xyz/anchor'
 import idl from '@/idl/piggybank.json'
 import { Piggybank } from '@/types/piggybank'
 import { AnchorWallet, WalletContextState } from '@solana/wallet-adapter-react'
+import { PIGGY_DEFAULT_NAME } from './utils'
 
 export { BN, PublicKey, Wallet }
 
@@ -26,5 +27,5 @@ export const getProgram = (wallet: AnchorWallet, connection: Connection) => {
 
 export const SYSTEM_PROGRAM = SystemProgram.programId
 
-export const findPiggybankPda = (owner: PublicKey) =>
-  PublicKey.findProgramAddressSync([Buffer.from('piggybank'), owner.toBuffer()], PROGRAM_ID)
+export const findPiggybankPda = (owner: PublicKey, name: string) =>
+  PublicKey.findProgramAddressSync([Buffer.from('piggybank'), owner.toBuffer(), Buffer.from(name)], PROGRAM_ID)

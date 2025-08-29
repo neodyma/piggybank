@@ -1,6 +1,8 @@
 import { type ClassValue, clsx } from 'clsx'
 import { twMerge } from 'tailwind-merge'
 
+export const PIGGY_DEFAULT_NAME = 'main'
+
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }

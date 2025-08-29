@@ -25,7 +25,7 @@ export enum ClusterNetwork {
 export const defaultClusters: SolanaCluster[] = [
   {
     name: 'devnet',
-    endpoint: process.env.NEXT_PUBLIC_RPC_URL!,
+    endpoint: process.env.NEXT_PUBLIC_RPC_URL ?? 'https://api.devnet.solana.com',
     network: ClusterNetwork.Devnet,
   },
   { name: 'local', endpoint: 'http://localhost:8899' },

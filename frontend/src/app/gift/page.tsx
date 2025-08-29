@@ -2,14 +2,21 @@
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { findPiggybankPda, Wallet } from '@/lib/anchor'
-import { deposit, getPiggybank } from '@/lib/piggybank'
-import { formatDurationSeconds } from '@/lib/utils'
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select'
+import { deposit, getPiggybank, listPiggybanks } from '@/lib/piggybank'
+import { formatDurationSeconds, PIGGY_DEFAULT_NAME } from '@/lib/utils'
 import { useAnchorWallet, useConnection, useWallet } from '@solana/wallet-adapter-react'
 import { LAMPORTS_PER_SOL, PublicKey } from '@solana/web3.js'
 import dayjs from 'dayjs'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
+
+type ListedPiggy = {
+  name: string
+  unlockTimestamp: number
+  bump: number
+  pda: PublicKey
+}
 
 function tryParsePubkey(v: string): PublicKey | null {
   try {
@@ -21,48 +28,128 @@ function tryParsePubkey(v: string): PublicKey | null {
 
 export default function GiftPage() {
   const wallet = useWallet()
-  const connected = wallet.connected && wallet.publicKey
   const { connection } = useConnection()
   const anchorWallet = useAnchorWallet()
+  const connected = wallet.connected && wallet.publicKey
 
-  const [recipientInput, setRecipientInput] = useState<string>('')
+  const [recipientInput, setRecipientInput] = useState('')
   const [recipientPk, setRecipientPk] = useState<PublicKey | null>(null)
+
+  const [piggies, setPiggies] = useState<ListedPiggy[]>([])
+  const [selectedName, setSelectedName] = useState<string>(PIGGY_DEFAULT_NAME)
+
   const [pda, setPda] = useState<PublicKey | null>(null)
-  const [piggy, setPiggy] = useState<Awaited<ReturnType<typeof getPiggybank>>['acc'] | null>(null)
+  const [piggy, setPiggy] = useState<{ unlockTimestamp: number; bump: number } | null>(null)
   const [piggyBalance, setPiggyBalance] = useState(0)
 
   const [depositSol, setDepositSol] = useState('')
   const [loading, setLoading] = useState(false)
-  const [secondsLeft, setSecondsLeft] = useState<number | null>(null)
-  const isUnlocked = secondsLeft !== null && secondsLeft <= 0
+
+  const listInFlightRef = useRef<Promise<void> | null>(null)
+  const currentInFlightRef = useRef<Promise<void> | null>(null)
+  const listDebounceRef = useRef<number | null>(null)
+  const currentDebounceRef = useRef<number | null>(null)
+
+  const isVisible = () => typeof document === 'undefined' || document.visibilityState === 'visible'
+  const debounce = (fn: () => void, ms: number, ref: React.MutableRefObject<number | null>) => {
+    if (ref.current) window.clearTimeout(ref.current)
+    ref.current = window.setTimeout(() => {
+      ref.current = null
+      fn()
+    }, ms)
+  }
 
   useEffect(() => {
     const pk = tryParsePubkey(recipientInput)
     setRecipientPk(pk)
-    setPda(pk ? findPiggybankPda(pk)[0] : null)
+    setPiggies([])
+    setSelectedName(PIGGY_DEFAULT_NAME)
+    setPda(null)
     setPiggy(null)
     setPiggyBalance(0)
-    setSecondsLeft(null)
   }, [recipientInput])
 
-  const refresh = useCallback(async () => {
+  const refreshList = useCallback(async () => {
     if (!wallet.connected || !anchorWallet || !recipientPk) return
-    const { pda: nextPda, acc } = await getPiggybank(wallet, anchorWallet, connection, recipientPk)
-    setPiggy(acc)
-    if (!pda || nextPda.toBase58() !== pda.toBase58()) setPda(nextPda)
+    if (!isVisible()) return
+
+    if (listInFlightRef.current) {
+      await listInFlightRef.current
+      return
+    }
+
+    listInFlightRef.current = (async () => {
+      const list = await listPiggybanks(anchorWallet, connection, recipientPk)
+      const next = list.map((l) => ({ pda: l.pda, ...l.acc })).sort((a, b) => a.name.localeCompare(b.name))
+      setPiggies(next)
+
+      const stillThere = next.some((x) => x.name === selectedName)
+      if (!stillThere) {
+        setSelectedName(next[0]?.name ?? PIGGY_DEFAULT_NAME)
+      }
+    })()
 
     try {
-      const info = await connection.getAccountInfo(nextPda, 'confirmed')
-      setPiggyBalance(info?.lamports ?? 0)
-    } catch {
-      setPiggyBalance(0)
+      await listInFlightRef.current
+    } finally {
+      listInFlightRef.current = null
     }
-  }, [wallet, anchorWallet, recipientPk, connection, pda])
+  }, [wallet.connected, anchorWallet, connection, recipientPk, selectedName])
+
+  const debouncedList = useCallback(
+    (ms = 700) => debounce(() => void refreshList(), ms, listDebounceRef),
+    [refreshList],
+  )
+
+  const refreshCurrent = useCallback(async () => {
+    if (!wallet.connected || !anchorWallet || !recipientPk) return
+    if (!isVisible()) return
+    const name = (selectedName || PIGGY_DEFAULT_NAME).trim()
+
+    if (currentInFlightRef.current) {
+      await currentInFlightRef.current
+      return
+    }
+
+    currentInFlightRef.current = (async () => {
+      const { pda: nextPda, acc } = await getPiggybank(wallet, anchorWallet, connection, recipientPk, name)
+      setPda(nextPda)
+
+      if (acc) {
+        setPiggy({ unlockTimestamp: Number(acc.unlockTimestamp), bump: acc.bump })
+      } else {
+        setPiggy(null)
+      }
+
+      try {
+        const info = await connection.getAccountInfo(nextPda, 'confirmed')
+        setPiggyBalance(info?.lamports ?? 0)
+      } catch {
+        setPiggyBalance(0)
+      }
+    })()
+
+    try {
+      await currentInFlightRef.current
+    } finally {
+      currentInFlightRef.current = null
+    }
+  }, [wallet.connected, anchorWallet, connection, recipientPk, selectedName, wallet])
+
+  const debouncedCurrent = useCallback(
+    (ms = 600) => debounce(() => void refreshCurrent(), ms, currentDebounceRef),
+    [refreshCurrent],
+  )
+
+  const onLoadRecipient = useCallback(async () => {
+    await refreshList()
+    await refreshCurrent()
+  }, [refreshList, refreshCurrent])
 
   useEffect(() => {
-    if (!recipientPk || !connected) return
-    void refresh()
-  }, [recipientPk, connected, refresh])
+    if (!recipientPk || !wallet.connected || !anchorWallet) return
+    debouncedCurrent(500)
+  }, [selectedName, recipientPk, wallet.connected, anchorWallet, debouncedCurrent])
 
   useEffect(() => {
     if (!pda) return
@@ -89,19 +176,14 @@ export default function GiftPage() {
     }
 
     const onVis = () => {
-      if (document.visibilityState === 'visible') {
-        subscribe()
-      } else {
-        unsubscribe()
-      }
+      if (document.visibilityState === 'visible') subscribe()
+      else unsubscribe()
     }
 
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVis)
     }
-    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
-      subscribe()
-    }
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') subscribe()
 
     return () => {
       stopped = true
@@ -112,12 +194,14 @@ export default function GiftPage() {
     }
   }, [connection, pda])
 
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(null)
+
   useEffect(() => {
     if (!piggy) {
       setSecondsLeft(null)
       return
     }
-    const target = Number(piggy.unlockTimestamp)
+    const target = piggy.unlockTimestamp
     const tick = () => {
       const now = Math.floor(Date.now() / 1000)
       setSecondsLeft(Math.max(0, target - now))
@@ -127,7 +211,11 @@ export default function GiftPage() {
     return () => clearInterval(id)
   }, [piggy])
 
-  const unlockTime = piggy ? dayjs.unix(Number(piggy.unlockTimestamp)).format('YYYY-MM-DD HH:mm:ss') : '-'
+  const isUnlocked = secondsLeft !== null && secondsLeft <= 0
+  const unlockTime = useMemo(
+    () => (piggy ? dayjs.unix(piggy.unlockTimestamp).format('YYYY-MM-DD HH:mm:ss') : '—'),
+    [piggy],
+  )
 
   const onDeposit = async () => {
     if (!wallet.connected || !anchorWallet || !recipientPk) return
@@ -138,9 +226,10 @@ export default function GiftPage() {
     }
     try {
       setLoading(true)
-      const { sig } = await deposit(wallet, anchorWallet, connection, recipientPk, lamports)
+      const name = (selectedName || PIGGY_DEFAULT_NAME).trim()
+      const { sig } = await deposit(wallet, anchorWallet, connection, recipientPk, name, lamports)
       console.log('deposit tx:', sig)
-      await refresh()
+      debouncedCurrent(600)
     } catch (e) {
       console.error(e)
       toast((e as unknown as Error).message ?? 'deposit failed')
@@ -157,6 +246,7 @@ export default function GiftPage() {
 
       {connected && (
         <div className="space-y-4">
+          {/* Recipient input */}
           <div className="rounded-xl border p-4 space-y-2">
             <div className="text-sm">Recipient address</div>
             <Input
@@ -164,61 +254,98 @@ export default function GiftPage() {
               value={recipientInput}
               onChange={(e) => setRecipientInput(e.target.value)}
             />
-            <Button
-              className="mt-2 px-3 py-2 rounded-lg border"
-              onClick={refresh}
-              disabled={!recipientPk || loading}
-              title={!recipientPk ? 'Enter a valid public key' : 'Load piggybank'}
-            >
-              Load
-            </Button>
+            <div className="flex gap-2">
+              <Button
+                className="mt-2 px-3 py-2 rounded-lg border"
+                onClick={onLoadRecipient}
+                disabled={!recipientPk || loading}
+              >
+                Load
+              </Button>
+              <Button
+                className="mt-2 px-3 py-2 rounded-lg border"
+                onClick={() => debouncedList(200)}
+                disabled={!recipientPk || loading}
+              >
+                Refresh list
+              </Button>
+            </div>
             {!recipientPk && recipientInput.length > 0 && (
               <div className="text-xs text-red-600">Invalid public key!</div>
             )}
           </div>
 
-          <div className="rounded-xl border p-4">
+          {/* Selection & PDA */}
+          <div className="rounded-xl border p-4 space-y-3">
             <div className="text-sm text-gray-500">Piggybank for</div>
             <div className="font-mono break-all">{recipientPk?.toBase58() ?? '—'}</div>
-            <div className="text-sm text-gray-500 mt-2">Piggybank PDA</div>
-            <div className="font-mono break-all">{pda?.toBase58() ?? '—'}</div>
 
-            <div className="mt-4 text-sm">
-              {piggy ? (
-                <ul className="mt-2">
-                  <li>
-                    unlockTimestamp: {Number(piggy.unlockTimestamp)} ({unlockTime})
-                  </li>
-                  <li>bump: {piggy.bump}</li>
-                  <li className="mt-2 font-medium">
-                    Balance: {(piggyBalance / LAMPORTS_PER_SOL).toFixed(6)} SOL{' '}
-                    <span className="text-gray-500">({piggyBalance} lamports)</span>
-                  </li>
-                  <li className="mt-1">
-                    {secondsLeft === null ? (
-                      <span className="text-gray-500">Countdown: --</span>
-                    ) : isUnlocked ? (
-                      <span className="text-green-600 font-medium">Unlocked</span>
-                    ) : (
-                      <span className="text-orange-600">Unlocks in {formatDurationSeconds(secondsLeft)}</span>
-                    )}
-                  </li>
-                </ul>
-              ) : recipientPk ? (
-                <div className="mt-2 text-sm">No Piggybank initialized for this owner.</div>
-              ) : (
-                <div className="mt-2 text-sm">Enter a recipient and click Load.</div>
-              )}
+            <div className="flex items-center gap-3 mt-2">
+              <div className="text-sm text-gray-500">Select piggybank</div>
+              <Select value={selectedName} onValueChange={(v) => setSelectedName(v)} disabled={piggies.length === 0}>
+                <SelectTrigger className="w-56">
+                  <SelectValue placeholder="Pick a piggybank" />
+                </SelectTrigger>
+                <SelectContent>
+                  {piggies.length === 0 && (
+                    <SelectItem value={PIGGY_DEFAULT_NAME}>{PIGGY_DEFAULT_NAME} (default)</SelectItem>
+                  )}
+                  {piggies.map((p) => (
+                    <SelectItem key={p.name} value={p.name}>
+                      {p.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                className="px-3 py-2 rounded-lg border"
+                onClick={() => debouncedCurrent(200)}
+                disabled={!recipientPk || loading}
+              >
+                Refresh
+              </Button>
             </div>
 
-            <Button className="mt-3 px-3 py-2 rounded-lg border" onClick={refresh} disabled={!recipientPk || loading}>
-              Refresh
-            </Button>
+            <div className="text-sm text-gray-500 mt-2">Piggybank PDA</div>
+            <div className="font-mono break-all">{pda?.toBase58() ?? '—'}</div>
           </div>
 
+          {/* On-chain state */}
+          <div className="rounded-xl border p-4">
+            <div className="text-sm text-gray-500">On-chain state</div>
+            {piggy ? (
+              <ul className="mt-2 text-sm">
+                <li>
+                  name: <span className="font-medium">{selectedName}</span>
+                </li>
+                <li>
+                  unlockTimestamp: {piggy.unlockTimestamp} ({unlockTime})
+                </li>
+                <li className="mt-2 font-medium">
+                  Balance: {(piggyBalance / LAMPORTS_PER_SOL).toFixed(6)} SOL{' '}
+                  <span className="text-gray-500">({piggyBalance} lamports)</span>
+                </li>
+                <li className="mt-1">
+                  {secondsLeft === null ? (
+                    <span className="text-gray-500">Countdown: —</span>
+                  ) : isUnlocked ? (
+                    <span className="text-green-600 font-medium">Unlocked</span>
+                  ) : (
+                    <span className="text-orange-600">Unlocks in {formatDurationSeconds(secondsLeft)}</span>
+                  )}
+                </li>
+              </ul>
+            ) : recipientPk ? (
+              <div className="mt-2 text-sm">No Piggybank found for “{selectedName}”.</div>
+            ) : (
+              <div className="mt-2 text-sm">Enter a recipient and click Load.</div>
+            )}
+          </div>
+
+          {/* Deposit */}
           <div className="rounded-xl border p-4 space-y-3">
             <div className="flex items-center gap-8 w-76">
-              <div className="text-sm">Deposit</div>
+              <div className="text-sm">Deposit to “{selectedName}”</div>
               <Input
                 type="number"
                 step="0.001"
@@ -234,14 +361,13 @@ export default function GiftPage() {
                 className="px-3 py-2 rounded-lg border grow"
                 onClick={onDeposit}
                 disabled={loading || !recipientPk || !piggy}
-                title={!recipientPk ? 'Enter a valid recipient' : !piggy ? 'Piggybank not initialized' : 'Deposit'}
               >
                 Deposit to Piggybank
               </Button>
             </div>
             {!piggy && recipientPk && (
               <div className="text-xs text-gray-500">
-                The owner hasnt initialized a Piggybank yet, so you cant deposit.
+                No piggybank named “{selectedName}” for this owner. Try a different name.
               </div>
             )}
           </div>
