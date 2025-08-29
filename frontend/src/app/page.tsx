@@ -406,6 +406,7 @@ export default function Home() {
                 className="px-3 py-2 rounded-lg border"
                 onClick={onWithdraw}
                 disabled={loading || !piggy || !isUnlocked}
+                variant={'destructive'}
               >
                 Withdraw All & Close
               </Button>
