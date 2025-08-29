@@ -8,7 +8,7 @@
 
 ### Description
 
-The project contains a time-gated piggy bank platform on Solana with a NextJS frontend. Anyone can set up their own piggy bank with an unlock timer, and people can freely deposit into other users' (or their own) banks. The funds can only be withdrawn from a piggy bank after the preset time period expires.
+The project contains a time-gated piggy bank platform on Solana with a NextJS frontend. Anyone can set up their own piggy banks with an unlock timer and name, and people can freely deposit into other users' (or their own) banks. The funds can only be withdrawn from a piggy bank after the preset time period expires.
 The frontend allows for interaction with the contract such as init, deposit and withdraw; and it can show piggybank metadata for a given public key.
 
 Example use cases could be
@@ -20,39 +20,39 @@ Example use cases could be
 
 ### Key Features
 
-- Feature 1: Create a personal piggy bank with time limit
+- Feature 1: Create a personal piggy bank with time limit and optional name
 - Feature 2: Deposit into own or other user's piggy banks
 - Feature 3: Withdraw from your own piggy bank after the timer has expired
 
 ### How to Use the dApp
 
 1. **Connect Wallet**
-2. **Main Action 1:** On the main page, set an unlock time and click "Initialize", sign the transaction
+2. **Main Action 1:** On the main page, set an unlock time, optional name and click "Initialize", sign the transaction
 3. **Main Action 2:** You can then see the current state of the piggy bank
 4. **Main Action 3:** Deposit SOL into your piggybank
 5. **Main Action 4:** After the timer expires, withdraw your SOL
-6. **Main Action 5:** If you know someone else with a piggybank, go to "Fund Others" and paste their address to fund their piggybank
+6. **Main Action 5:** If you know someone else with a piggybank, go to "Fund Others" and paste their address and select a target to fund their piggybank
 
 ## Program Architecture
 
 The program consists of three main instructions: _initialize_, _deposit_ and _withdraw_. All instructions use a piggybank account struct and the signer to handle the interaction:
 
-- initialize sets up a piggybank PDA for the signers public key
-- deposit transfers SOL into a piggybank related to a given public key
+- initialize sets up a piggybank PDA for the signers public key and name
+- deposit transfers SOL into a piggybank
 - withdraw tries to withdraw & close the piggybank if the owner requests it
 
-The piggybank struct itself stores its owner, the unlock timestamp and the PDA seed.
+The piggybank struct itself stores its owner, the unlock timestamp, name and PDA seed.
 
 ### PDA Usage
 
-PDAs are used to store the unlock timestamp for a given piggybank. They are derived from the `b"piggybank"` base seed and the owners' public key. Since there is only one piggybank per user at this moment, this is enough to map every user to their personal piggybank. See `programs/piggybank/src/instructions/init.rs` for an example.
+PDAs are used to store the unlock timestamp for a given piggybank. They are derived from the `b"piggybank"` base seed and the owners' public key as well as the configured name. See `programs/piggybank/src/instructions/init.rs` for an example.
 
 The `has_one` constraint enforces that only the owner can withdraw from / close their own piggybank.
 
 **PDAs Used:**
 
 - PDA 1: Piggybank
-  Each user can set up their personal piggybank PDA which allows them to collect SOL and later withdraw them
+  Each user can set up their personal piggybank PDAs which allows them to collect SOL and later withdraw them
 
 ### Program Instructions
 
@@ -73,6 +73,8 @@ The contract uses a single account struct for each users' PDA:
 pub struct Piggybank {
     pub owner: Pubkey, // owner of the piggybank
     pub unlock_timestamp: i64, // the required timestamp for the bank to unlock
+    #[max_len(32)]
+    pub name: String, // name of the piggybank
     pub bump: u8, // the PDA bump
 }
 ```
@@ -83,24 +85,26 @@ This is all that has to be stored for implementing the time-gated piggybank.
 
 ### Test Coverage
 
-Tests use the known chai test suite in combination with `chai-as-promised`.
+Tests use the chai test suite in combination with `chai-as-promised`.
 All instructions are tested for multiple paths and the necessary results are checked accordingly.
 Since the contract implements a time-based piggybank, some tests need to wait for transactions to be finalized and/or manual timeouts, so it is to be expected that the test suite takes some time.
 
 **Happy Path Tests:**
 
 - Test 1: Initialize with valid fields
-- Test 2: Deposit lamports to the piggybank
-- Test 3: Withdraw and close the piggybank
-- Test 4: Close the piggybank if nothing was deposited
+- Test 2: Init two piggybanks for the same owner with different name
+- Test 3: Deposit lamports to the piggybank
+- Test 4: Withdraw and close the piggybank
+- Test 5: Close the piggybank if nothing was deposited
 
 **Unhappy Path Tests:**
 
 - Test 1: Initialize with invalid (past) timestamp
 - Test 2: Initialize for existing piggybank fails
-- Test 3: Cannot deposit to a closed piggybank
-- Test 4: Cannot withdraw from a locked piggybank
-- Test 5: Cannot withdraw from another users' piggybank
+- Test 3: Initialize for empty name fails
+- Test 4: Cannot deposit to a closed piggybank
+- Test 5: Cannot withdraw from a locked piggybank
+- Test 6: Cannot withdraw from another users' piggybank
 
 ### Running Tests
 
