@@ -9,7 +9,7 @@
 ### Description
 
 The project contains a time-gated piggy bank platform on Solana with a NextJS frontend. Anyone can set up their own piggy banks with an unlock timer and name, and people can freely deposit into other users' (or their own) banks. The funds can only be withdrawn from a piggy bank after the preset time period expires.
-The frontend allows for interaction with the contract such as init, deposit and withdraw; and it can show piggybank metadata for a given public key.
+The frontend allows for interaction with the contract such as init, deposit and withdraw; and it can show piggybank metadata for a given public key. Also, it is possible to fund other users' piggy banks.
 
 Example use cases could be
 
@@ -29,7 +29,7 @@ Example use cases could be
 1. **Connect Wallet**
 2. **Main Action 1:** On the main page, set an unlock time, optional name and click "Initialize", sign the transaction
 3. **Main Action 2:** You can then see the current state of the piggy bank
-4. **Main Action 3:** Deposit SOL into your piggybank
+4. **Main Action 3:** Deposit SOL into your piggybank, or deposit SOL into the piggybank from another wallet
 5. **Main Action 4:** After the timer expires, withdraw your SOL
 6. **Main Action 5:** If you know someone else with a piggybank, go to "Fund Others" and paste their address and select a target to fund their piggybank
 
@@ -45,7 +45,7 @@ The piggybank struct itself stores its owner, the unlock timestamp, name and PDA
 
 ### PDA Usage
 
-PDAs are used to store the unlock timestamp for a given piggybank. They are derived from the `b"piggybank"` base seed and the owners' public key as well as the configured name. See `programs/piggybank/src/instructions/init.rs` for an example.
+PDAs are used to store the unlock timestamp and name for a given piggybank. They are derived from the `b"piggybank"` base seed and the owners' public key as well as the configured name. See `programs/piggybank/src/instructions/init.rs` for an example.
 
 The `has_one` constraint enforces that only the owner can withdraw from / close their own piggybank.
 
